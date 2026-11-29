@@ -27,12 +27,13 @@ use std::cmp::Ordering;
 
 use amplify::ascii::AsciiString;
 use amplify::confinement::{
-    Confined, LargeAscii, LargeBlob, LargeString, MediumAscii, MediumBlob, MediumString,
-    SmallAscii, SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString, U16 as MAX16,
-    U32 as MAX32,
+    LargeAscii, LargeBlob, LargeString, MediumAscii, MediumBlob, MediumString, SmallAscii,
+    SmallBlob, SmallString, TinyAscii, TinyBlob, TinyString, U16 as MAX16, U32 as MAX32,
 };
 use amplify::num::{u24, u40, u48, u56};
-use encoding::{DecodeError, Primitive, ReadRaw, StreamReader, StrictDecode, StrictReader};
+use encoding::{
+    DecodeError, Primitive, ReadRaw, StreamReader, StrictDecode, StrictReader, TypedRead,
+};
 use indexmap::IndexMap;
 
 use crate::typesys::{SymbolicSys, TypeSymbol, UnknownType};
@@ -90,6 +91,17 @@ impl SymbolicSys {
 fn prealloc_cap<T>() -> usize {
     const PREALLOC_BUDGET: usize = 1 << 16; // 64 KiB
     (PREALLOC_BUDGET / size_of::<T>().max(1)).max(1)
+}
+
+/// Reads a u64 length prefix, rejecting a length the platform cannot address instead of truncating
+/// it, so that 32-bit and 64-bit platforms never decode different values from the same data.
+fn read_len_u64(reader: &mut impl TypedRead) -> Result<usize, DecodeError> {
+    let len = u64::strict_decode(reader)?;
+    usize::try_from(len).map_err(|_| {
+        DecodeError::DataIntegrityError(format!(
+            "length {len} exceeds what can be addressed on this platform"
+        ))
+    })
 }
 
 impl TypeSystem {
@@ -187,12 +199,16 @@ impl TypeSystem {
                 } else if sizing.max <= u32::MAX as u64 {
                     StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
                 } else {
-                    StrictVal::String(
-                        Confined::<AsciiString, 0, { u64::MAX as usize }>::strict_decode(
-                            &mut reader,
-                        )?
-                        .to_string(),
-                    )
+                    // not `Confined<AsciiString, 0, { u64::MAX as usize }>`, whose length prefix
+                    // is a u32 on 32-bit platforms
+                    let len = read_len_u64(&mut reader)?;
+                    let bytes = reader
+                        .unbox()
+                        .read_raw::<{ usize::MAX }>(len)
+                        .map_err(DecodeError::from)?;
+                    let string = AsciiString::from_ascii(bytes)
+                        .map_err(|err| DecodeError::from(err.ascii_error()))?;
+                    StrictVal::String(string.to_string())
                 }
             }
             // Restricted strings:
@@ -207,12 +223,16 @@ impl TypeSystem {
                 } else if sizing.max <= u32::MAX as u64 {
                     StrictVal::String(LargeAscii::strict_decode(&mut reader)?.to_string())
                 } else {
-                    StrictVal::String(
-                        Confined::<AsciiString, 0, { u64::MAX as usize }>::strict_decode(
-                            &mut reader,
-                        )?
-                        .to_string(),
-                    )
+                    // not `Confined<AsciiString, 0, { u64::MAX as usize }>`, whose length prefix
+                    // is a u32 on 32-bit platforms
+                    let len = read_len_u64(&mut reader)?;
+                    let bytes = reader
+                        .unbox()
+                        .read_raw::<{ usize::MAX }>(len)
+                        .map_err(DecodeError::from)?;
+                    let string = AsciiString::from_ascii(bytes)
+                        .map_err(|err| DecodeError::from(err.ascii_error()))?;
+                    StrictVal::String(string.to_string())
                 }
             }
 
@@ -330,9 +350,9 @@ impl TypeSystem {
                 StrictVal::List(list)
             }
             Ty::List(ty, _) => {
-                let len = u64::strict_decode(&mut reader)?;
+                let len = read_len_u64(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_list(len as usize, *ty, d)?;
+                let list = self.strict_read_list(len, *ty, d)?;
                 StrictVal::List(list)
             }
             // TODO: Find a way to check for the uniqueness of the set values
@@ -361,9 +381,9 @@ impl TypeSystem {
                 StrictVal::Set(list)
             }
             Ty::Set(ty, _) => {
-                let len = u64::strict_decode(&mut reader)?;
+                let len = read_len_u64(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_list(len as usize, *ty, d)?;
+                let list = self.strict_read_list(len, *ty, d)?;
                 StrictVal::Set(list)
             }
             Ty::Map(key_id, id, sizing) if sizing.max <= u8::MAX as u64 => {
@@ -391,9 +411,9 @@ impl TypeSystem {
                 StrictVal::Map(list)
             }
             Ty::Map(key_id, id, _sizing) => {
-                let len = u64::strict_decode(&mut reader)?;
+                let len = read_len_u64(&mut reader)?;
                 d = reader.unbox();
-                let list = self.strict_read_map(len as usize, *key_id, *id, d)?;
+                let list = self.strict_read_map(len, *key_id, *id, d)?;
                 StrictVal::Map(list)
             }
         };

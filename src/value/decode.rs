@@ -83,6 +83,15 @@ impl SymbolicSys {
     }
 }
 
+/// Upper bound on how many values to pre-allocate from a length taken from the data or the type,
+/// so a forged length prefix cannot trigger an unbounded allocation (mirrors the bound of the
+/// strict-encoding container decoders).
+#[inline]
+fn prealloc_cap<T>() -> usize {
+    const PREALLOC_BUDGET: usize = 1 << 16; // 64 KiB
+    (PREALLOC_BUDGET / size_of::<T>().max(1)).max(1)
+}
+
 impl TypeSystem {
     fn strict_read_list(
         &self,
@@ -90,7 +99,7 @@ impl TypeSystem {
         ty: SemId,
         d: &mut impl ReadRaw,
     ) -> Result<Vec<StrictVal>, Error> {
-        let mut list = Vec::with_capacity(len);
+        let mut list = Vec::with_capacity(len.min(prealloc_cap::<StrictVal>()));
         for _ in 0..len {
             let item = self.strict_read_type(ty, d)?;
             list.push(item.val);
@@ -105,7 +114,7 @@ impl TypeSystem {
         ty: SemId,
         d: &mut impl ReadRaw,
     ) -> Result<Vec<(StrictVal, StrictVal)>, Error> {
-        let mut list = Vec::with_capacity(len);
+        let mut list = Vec::with_capacity(len.min(prealloc_cap::<(StrictVal, StrictVal)>()));
         for _ in 0..len {
             let key = self.strict_read_type(key_ty, d)?;
             let item = self.strict_read_type(ty, d)?;
@@ -248,7 +257,9 @@ impl TypeSystem {
                 StrictVal::Bytes(Blob(buf))
             }
             Ty::Array(ty, len) => {
-                let mut list = Vec::<StrictVal>::with_capacity(*len as usize);
+                let mut list = Vec::<StrictVal>::with_capacity(
+                    (*len as usize).min(prealloc_cap::<StrictVal>()),
+                );
                 let d = reader.unbox();
                 for _ in 0..*len {
                     let checked = self.strict_read_type(*ty, d)?;
@@ -892,6 +903,36 @@ mod test {
         check("\u{e9}\u{e9}").unwrap();
         // 3 characters, 5 bytes
         assert_rejected(check("\u{e9}\u{e9}a"), "has length 5, while the type requires 1..=4");
+    }
+
+    #[test]
+    fn reify_does_not_preallocate_from_length_prefix() {
+        use std::collections::BTreeMap;
+
+        use amplify::confinement::Confined;
+        use amplify::Wrapper;
+        use encoding::Sizing;
+
+        use crate::{SemId, Ty, TypeSystem};
+
+        // A list and a map of u16 whose Sizing.max selects a u64 length prefix
+        let elem = Ty::<SemId>::U16;
+        let elem_id = elem.sem_id_unnamed();
+        let list = Ty::List(elem_id, Sizing::new(0, u64::MAX));
+        let list_id = list.sem_id_unnamed();
+        let map = Ty::Map(elem_id, elem_id, Sizing::new(0, u64::MAX));
+        let map_id = map.sem_id_unnamed();
+        let types = BTreeMap::from([(elem_id, elem), (list_id, list), (map_id, map)]);
+        let sys = TypeSystem::from_inner(Confined::try_from(types).unwrap());
+
+        // A prefix of 2^52 elements and no body fails on the missing data
+        let prefix = (1u64 << 52).to_le_bytes();
+        for id in [list_id, map_id] {
+            assert!(matches!(
+                sys.strict_deserialize_type(id, &prefix),
+                Err(Error::Decode(DecodeError::Io(_)))
+            ));
+        }
     }
 
     #[test]

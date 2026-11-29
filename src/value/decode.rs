@@ -935,6 +935,80 @@ mod test {
         }
     }
 
+    // The wasm32 test job runs in a browser
+    #[cfg(target_arch = "wasm32")]
+    wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_browser);
+
+    // Runs on wasm32 too, the only target of the test suite where usize is narrower than u64
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn reify_u64_length_prefix() {
+        use std::collections::BTreeMap;
+
+        use amplify::confinement::Confined;
+        use amplify::Wrapper;
+        use encoding::{Sizing, Variant};
+
+        use crate::ast::EnumVariants;
+        use crate::{SemId, StrictVal, Ty, TypeSystem};
+
+        // Collections whose Sizing.max selects a u64 length prefix
+        let sizing = Sizing::new(0, u64::MAX);
+        let elem = Ty::<SemId>::U16;
+        let elem_id = elem.sem_id_unnamed();
+        let list = Ty::List(elem_id, sizing);
+        let list_id = list.sem_id_unnamed();
+        let set = Ty::Set(elem_id, sizing);
+        let set_id = set.sem_id_unnamed();
+        let map = Ty::Map(elem_id, elem_id, sizing);
+        let map_id = map.sem_id_unnamed();
+        let chars = [Variant::named(b'h', vname!("h")), Variant::named(b'i', vname!("i"))];
+        let ch = Ty::<SemId>::Enum(EnumVariants::from(Confined::try_from_iter(chars).unwrap()));
+        let ch_id = ch.sem_id_unnamed();
+        let ascii = Ty::List(ch_id, sizing);
+        let ascii_id = ascii.sem_id_unnamed();
+        let types = BTreeMap::from([
+            (elem_id, elem),
+            (list_id, list),
+            (set_id, set),
+            (map_id, map),
+            (ch_id, ch),
+            (ascii_id, ascii),
+        ]);
+        let sys = TypeSystem::from_inner(Confined::try_from(types).unwrap());
+        let check = |id, data: &[u8]| sys.strict_deserialize_type(id, data).map(|typed| typed.val);
+
+        // The prefix takes 8 bytes on every platform
+        let one = StrictVal::num(1u16);
+        let two = StrictVal::num(2u16);
+        assert_eq!(
+            check(list_id, &[2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0]).unwrap(),
+            StrictVal::List(vec![one.clone(), two.clone()])
+        );
+        assert_eq!(
+            check(set_id, &[2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0]).unwrap(),
+            StrictVal::Set(vec![one.clone(), two.clone()])
+        );
+        assert_eq!(
+            check(map_id, &[1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 2, 0]).unwrap(),
+            StrictVal::Map(vec![(one, two)])
+        );
+        assert_eq!(
+            check(ascii_id, &[2, 0, 0, 0, 0, 0, 0, 0, b'h', b'i']).unwrap(),
+            StrictVal::String("hi".to_string())
+        );
+
+        // A length which does not fit the platform is rejected rather than truncated: 2^32 would
+        // otherwise decode as an empty collection on 32-bit platforms
+        for id in [list_id, set_id, map_id, ascii_id] {
+            let res = check(id, &(1u64 << 32).to_le_bytes());
+            #[cfg(target_pointer_width = "32")]
+            assert_rejected(res, "exceeds what can be addressed on this platform");
+            #[cfg(not(target_pointer_width = "32"))]
+            assert!(matches!(res, Err(Error::Decode(DecodeError::Io(_)))));
+        }
+    }
+
     #[test]
     fn unicode_char_reify() {
         use std::collections::BTreeMap;

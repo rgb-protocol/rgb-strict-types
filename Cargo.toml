@@ -72,4 +72,4 @@ serde = [
 all-features = true
 
 [patch.crates-io]
-rgb-strict-encoding = { git = "https://github.com/rgb-protocol/rgb-strict-encoding", rev = "a9beccb" }
+rgb-strict-encoding = { git = "https://github.com/rgb-protocol/rgb-strict-encoding", rev = "cee846c" }

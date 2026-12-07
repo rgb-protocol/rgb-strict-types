@@ -566,9 +566,11 @@ dependencies = [
 [[package]]
 name = "rgb-strict-encoding"
 version = "1.0.6"
-source = "git+https://github.com/rgb-protocol/rgb-strict-encoding?rev=a9beccb#a9beccb555a4d3e0cb9877f7c04eb318ab5482d4"
+source = "git+https://github.com/rgb-protocol/rgb-strict-encoding?rev=cee846c#cee846c6423cec8886c34227f473912ccc1e8dd9"
 dependencies = [
  "amplify",
+ "amplify_derive",
+ "amplify_num",
  "bitcoin",
  "rgb-strict-encoding-derive",
  "serde",
@@ -578,7 +580,7 @@ dependencies = [
 [[package]]
 name = "rgb-strict-encoding-derive"
 version = "1.0.6"
-source = "git+https://github.com/rgb-protocol/rgb-strict-encoding?rev=a9beccb#a9beccb555a4d3e0cb9877f7c04eb318ab5482d4"
+source = "git+https://github.com/rgb-protocol/rgb-strict-encoding?rev=cee846c#cee846c6423cec8886c34227f473912ccc1e8dd9"
 dependencies = [
  "amplify_syn",
  "heck",

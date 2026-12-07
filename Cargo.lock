@@ -551,6 +551,9 @@ name = "rgb-strict-types"
 version = "1.0.6"
 dependencies = [
  "amplify",
+ "amplify_derive",
+ "amplify_num",
+ "amplify_syn",
  "getrandom",
  "indexmap",
  "rand",

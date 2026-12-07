@@ -35,6 +35,10 @@ rgb-strict-encoding = { version = "~1.0.6", features = [
 ] }
 indexmap = "2.14.0"
 sha2 = "0.11.0"
+# not used directly: pin amplify dependencies to avoid unreviewed updates
+amplify_derive = "=4.0.1"
+amplify_num = "=0.5.4"
+amplify_syn = "=2.0.1"
 serde = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
 serde_yaml = { version = "0.9", optional = true }

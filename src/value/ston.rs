@@ -267,23 +267,12 @@ mod test {
         let typified = sys.typify(typed.val.clone(), "Test.Test").unwrap();
         assert_eq!(typified, typed);
 
-        let ser = serde_yaml::to_string(&typed.val).unwrap();
+        let ser = serde_json::to_string(&typed.val).unwrap();
         assert_eq!(
             ser,
-            r#"name: ''
-option:
-- none
-- null
-precision: two
-data: ''
-list: []
-tuple:
-- ''
-- 0
-- ''
-"#
+            r#"{"name":"","option":["none",null],"precision":"two","data":"","list":[],"tuple":["",0,""]}"#
         );
-        let des: StrictVal = serde_yaml::from_str(&ser).unwrap();
+        let des: StrictVal = serde_json::from_str(&ser).unwrap();
         assert_eq!(
             des.to_string(),
             r#"name "", option ~, precision "two", data "", list [], tuple ["", 0, ""]"#

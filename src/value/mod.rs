@@ -26,8 +26,8 @@
 //! - [STON][ston]: strict type object notation, a JSON-like representation of strict types;
 //! - [`decode`]: conversion between strict encoding and strict values;
 //! - [`typify`]: checks of strict values against strict type schema;
-//! - [`convert`]: conversion between strict values and other text representations (JSON, YAML,
-//!   TOML, etc).
+//! - [`convert`]: conversion between strict values and other text representations (JSON, TOML,
+//!   etc).
 
 #[macro_use]
 mod val;
